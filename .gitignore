@@ -1,3 +1,11 @@
+# Native build artifacts produced by backend/build_native.sh.
+# These are generated (LLVM fork, SystemC, runtime templates, built web UI),
+# ~186 MB, and must NOT be committed. They are bundled into wheels instead.
+backend/lightningsim/share/
+
+# Local Node 18 toolchain (if installed under the repo for the frontend build)
+.local-node/
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]

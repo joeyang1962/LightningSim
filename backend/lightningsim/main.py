@@ -1,4 +1,4 @@
-#!/opt/anaconda1anaconda2anaconda3/bin/python3
+#!/usr/bin/env python3
 
 import argparse
 import logging
@@ -16,7 +16,7 @@ from traceback import format_exception
 from typing import Dict, Iterable, Set
 from ._core import SimulatedModule
 from .model import Solution
-from .runner import CompletedProcess, Runner, RunnerStep, Step
+from .runner import DATA_ROOT, CompletedProcess, Runner, RunnerStep, Step
 from .simulator import Simulation, simulate
 from .trace_file import ResolvedStream, ResolvedTrace, SimulationParameters
 
@@ -74,7 +74,7 @@ class Server:
         self.app = socketio.ASGIApp(
             self.sio,
             static_files={
-                "/": "/opt/anaconda1anaconda2anaconda3/share/lightningsim/public/",
+                "/": f"{DATA_ROOT / 'public'}/",
             },
         )
         self.host = host

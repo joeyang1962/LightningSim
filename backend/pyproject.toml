@@ -7,10 +7,41 @@ name = "lightningsim"
 authors = [
     {name = "Rishov Sarkar", email = "rishov.sarkar@gatech.edu"},
 ]
+description = "A fast, accurate trace-based simulator for High-Level Synthesis."
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "AGPL-3.0-only"}
 version = "0.2.6"
+
+# Runtime Python dependencies. These were previously supplied by the conda
+# `run:` section in recipe/meta.yaml; declaring them here lets `pip install`
+# pull them automatically (no conda).
+dependencies = [
+    "jinja2",
+    "llvmlite==0.43.*",
+    "pyelftools",
+    "python-socketio",
+    "uvicorn[standard]",
+]
+
+[project.scripts]
+lightningsim = "lightningsim.main:main"
+
+[project.urls]
+Homepage = "https://github.com/sharc-lab/LightningSim"
 
 [tool.setuptools.packages.find]
 namespaces = false
+
+# Bundle the native artifacts (built by build_native.sh) into the wheel so a
+# pip install is self-contained. runner.py:_data_root() finds them here.
+[tool.setuptools.package-data]
+lightningsim = [
+    "share/lightningsim/llvm/**/*",
+    "share/lightningsim/systemc/**/*",
+    "share/lightningsim/templates/**/*",
+    "share/lightningsim/public/**/*",
+]
 
 [[tool.setuptools-rust.ext-modules]]
 target = "lightningsim._core"

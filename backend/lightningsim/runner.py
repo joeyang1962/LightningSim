@@ -37,11 +37,39 @@ from typing import (
 from .model import Solution, ProjectFile
 from .trace_file import ResolvedTrace, await_trace_functions, read_trace, resolve_trace
 
-CONDA_PREFIX = Path(r"""/opt/anaconda1anaconda2anaconda3""")
-LLVM_ROOT = CONDA_PREFIX / "share/lightningsim/llvm"
-SYSTEMC_ROOT = CONDA_PREFIX / "share/lightningsim/systemc"
-TEMPLATE_DIR = CONDA_PREFIX / "share/lightningsim/templates"
-CONDA_LD_LIBRARY_PATH = CONDA_PREFIX / "lib"
+def _data_root() -> Path:
+    """Locate the bundled native artifacts (LLVM fork, SystemC, templates, web UI).
+
+    Resolution order:
+      1. ``$LIGHTNINGSIM_DATA_ROOT`` if set (explicit override).
+      2. ``<package>/share/lightningsim`` -- where the pip wheel bundles them,
+         alongside the installed ``lightningsim`` package.
+      3. ``$CONDA_PREFIX/share/lightningsim`` -- backwards compatibility with
+         the legacy conda layout.
+
+    This replaces the old hardcoded ``/opt/anaconda1anaconda2anaconda3`` prefix,
+    which was a conda-build placeholder and is meaningless for a pip install.
+    """
+    override = environ.get("LIGHTNINGSIM_DATA_ROOT")
+    if override:
+        return Path(override)
+    packaged = Path(__file__).resolve().parent / "share" / "lightningsim"
+    if packaged.is_dir():
+        return packaged
+    conda_prefix = environ.get("CONDA_PREFIX")
+    if conda_prefix:
+        legacy = Path(conda_prefix) / "share" / "lightningsim"
+        if legacy.is_dir():
+            return legacy
+    # Fall back to the packaged location even if it doesn't exist yet, so error
+    # messages point at the sensible place rather than a conda placeholder.
+    return packaged
+
+
+DATA_ROOT = _data_root()
+LLVM_ROOT = DATA_ROOT / "llvm"
+SYSTEMC_ROOT = DATA_ROOT / "systemc"
+TEMPLATE_DIR = DATA_ROOT / "templates"
 
 CC = environ.get("CC", "gcc")
 CXX = environ.get("CXX", "g++")

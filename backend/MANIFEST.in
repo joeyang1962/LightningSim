@@ -1,2 +1,7 @@
 include Cargo.toml
+include build_native.sh
 recursive-include lightningsim-core *.rs
+
+# Native artifacts produced by build_native.sh (present in wheels; may be
+# absent in a source checkout, which is fine for sdist).
+recursive-include lightningsim/share *
