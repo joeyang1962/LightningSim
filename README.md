@@ -34,6 +34,25 @@ Create a new conda environment and install LightningSim using the following comm
 conda create --yes --name $ENV_NAME --channel https://sharc-lab.github.io/LightningSim/repo --channel conda-forge lightningsim
 ```
 
+### Installing with pip (no conda)
+
+LightningSim can also be built and installed as a plain Python package with
+`pip`, bundling its native artifacts (the LLVM fork, SystemC, runtime templates,
+and the web UI) into the installed package. This path does not require conda.
+
+```bash
+python3 -m venv ~/ls-pip-venv
+source ~/ls-pip-venv/bin/activate
+cd backend
+JOBS=4 ./build_native.sh   # builds native artifacts (see PIP_BUILD.md)
+pip install .
+lightningsim --help
+```
+
+See [`PIP_BUILD.md`](PIP_BUILD.md) for prerequisites (CMake, Ninja, a C++
+compiler, Rust, Node.js ≥ 18, Python ≥ 3.10) and notes on choosing `JOBS` to
+avoid out-of-memory build failures.
+
 ## Usage
 
 If not already activated, activate the conda environment you created when installing LightningSim:
