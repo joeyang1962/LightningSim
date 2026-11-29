@@ -1,0 +1,121 @@
+name: Build pip wheel
+
+# Build self-contained LightningSim wheels so end users can `pip install` a
+# prebuilt package instead of compiling the LLVM fork locally.
+#
+# Scope: Linux x86-64 only, CPython 3.10/3.11/3.12. No macOS/Windows wheels:
+# LightningSim requires AMD/Xilinx Vitis HLS and a Linux-only custom LLVM pass.
+#
+# Strategy (two stages):
+#   1. On the host runner, build the native artifacts ONCE with build_native.sh
+#      (LLVM fork, SystemC, runtime templates, web UI). These are architecture-
+#      specific data files bundled into the package via MANIFEST.in /
+#      package-data; they do not depend on the Python version.
+#   2. Run cibuildwheel, which builds one wheel per CPython version. The only
+#      per-interpreter compile is the setuptools-rust extension
+#      (lightningsim._core); cibuildwheel just repackages the prebuilt native
+#      artifacts that already sit in backend/lightningsim/share/.
+#
+# Triggers:
+#   - push to main / pip-install: build + upload wheels as a CI artifact.
+#   - push of a v* tag: additionally attach wheels to a GitHub Release.
+#   - manual (workflow_dispatch).
+
+on:
+  push:
+    branches:
+      - main
+      - pip-install
+    tags:
+      - "v*"
+    paths-ignore:
+      - "README.md"
+      - "PIP_BUILD.md"
+      - "LICENSE"
+      - "benchmarks/**"
+  workflow_dispatch:
+
+jobs:
+  build-wheels:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # ---- Stage 1: native artifacts, built once on the host ----
+      - name: Install native build toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build build-essential curl make ccache
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Set up Node.js 18
+        uses: actions/setup-node@v4
+        with:
+          node-version: "18"
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: pip-wheel-ccache-${{ github.run_id }}
+          restore-keys: |
+            pip-wheel-ccache-
+
+      - name: Enable ccache compiler shims
+        run: |
+          echo "/usr/lib/ccache" >> "$GITHUB_PATH"
+          echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=5G" >> "$GITHUB_ENV"
+
+      - name: Build native artifacts (once)
+        working-directory: backend
+        run: JOBS="$(nproc)" ./build_native.sh
+
+      - name: Show ccache stats
+        run: ccache -s || true
+
+      # ---- Stage 2: per-interpreter wheels via cibuildwheel ----
+      - name: Set up Python (host, to run cibuildwheel)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install cibuildwheel
+        run: python -m pip install cibuildwheel==2.21.3
+
+      - name: Build wheels
+        working-directory: backend
+        run: python -m cibuildwheel --output-dir ../dist
+        env:
+          CIBW_BUILD: "cp310-manylinux_x86_64 cp311-manylinux_x86_64 cp312-manylinux_x86_64"
+          CIBW_ARCHS_LINUX: x86_64
+          CIBW_MANYLINUX_X86_64_IMAGE: manylinux_2_28
+          # Rust is needed inside the container to build lightningsim._core.
+          CIBW_BEFORE_ALL_LINUX: "curl -fsSL https://sh.rustup.rs | sh -s -- -y"
+          CIBW_ENVIRONMENT_LINUX: 'PATH="$HOME/.cargo/bin:$PATH"'
+          # The prebuilt native artifacts live in lightningsim/share and are
+          # already in the source tree; nothing extra to build per interpreter
+          # except the Rust ext. auditwheel must NOT vendor our LLVM .so files
+          # (they are dlopened by path), so disable the repair step.
+          CIBW_REPAIR_WHEEL_COMMAND: ""
+          CIBW_TEST_COMMAND: "lightningsim --help"
+
+      - name: List built wheels
+        run: ls -la dist
+
+      - name: Upload wheels artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lightningsim-wheels
+          path: dist/*.whl
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Attach wheels to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.whl
