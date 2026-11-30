@@ -21,6 +21,12 @@ name: Build pip wheel
 #   - push of a v* tag: additionally attach wheels to a GitHub Release.
 #   - manual (workflow_dispatch).
 
+# The release step (softprops/action-gh-release) creates/updates a GitHub
+# Release, which requires the workflow token to have write access to repo
+# contents. Without this, it fails with "Resource not accessible by integration".
+permissions:
+  contents: write
+
 on:
   push:
     branches:
