@@ -60,8 +60,16 @@ else
     echo ">>> [2/4] Building SystemC 2.3.1a..."
     mkdir -p "$SYSTEMC_OUT"
     SYSTEMC_SRC="$(mktemp -d)"
-    curl -fsSL 'https://www.accellera.org/images/downloads/standards/systemc/systemc-2.3.1a.tar.gz' \
-        | tar -xzf - -C "$SYSTEMC_SRC"
+    # Download to a file and verify it is really gzip before extracting. The old
+    # Accellera URL began returning an HTML page instead of the tarball, which
+    # made `tar -xzf -` fail with "not in gzip format". The GitHub release
+    # mirror is reliable and extracts to the same systemc-2.3.1a/ directory.
+    SYSTEMC_TGZ="$SYSTEMC_SRC/systemc.tar.gz"
+    curl -fL --retry 3 -o "$SYSTEMC_TGZ" \
+        'https://github.com/accellera-official/systemc/archive/refs/tags/2.3.1a.tar.gz'
+    file "$SYSTEMC_TGZ" | grep -q gzip || {
+        echo "ERROR: SystemC download is not gzip:"; head -c 300 "$SYSTEMC_TGZ"; exit 1; }
+    tar -xzf "$SYSTEMC_TGZ" -C "$SYSTEMC_SRC"
     ( cd "$SYSTEMC_SRC/systemc-2.3.1a" \
         && ./configure --prefix="$SYSTEMC_OUT" \
         && make -j "$JOBS" \
