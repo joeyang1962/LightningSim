@@ -37,6 +37,7 @@ on:
     branches:
       - main
       - pip-install
+      - pip-install-v0.2.7
     tags:
       - "v*"
     paths-ignore:
