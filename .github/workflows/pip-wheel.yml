@@ -70,18 +70,24 @@ jobs:
           CIBW_MANYLINUX_X86_64_IMAGE: manylinux_2_28
           # Build the native artifacts ONCE, INSIDE the manylinux_2_28 container
           # (AlmaLinux 8, glibc 2.28), so the LLVM fork / SystemC / templates run
-          # on RHEL 8. The container is minimal, so install the toolchain that
-          # build_native.sh needs but the image lacks:
+          # on RHEL 8. The container is minimal (AlmaLinux 8), so install the
+          # toolchain that build_native.sh needs but the image lacks:
+          #   - epel-release FIRST: ninja-build and ccache live in EPEL on EL8,
+          #     not base/AppStream, so dnf cannot resolve them without it.
           #   - dnf: cmake, ninja, gcc/g++, make, curl, ccache, xz
+          #   - Node 18 from the AppStream nodejs:18 module (the image's default
+          #     node is too old for Vite). We use the module stream rather than
+          #     the NodeSource setup script, which is unreliable on EL8.
           #   - Rust via rustup (for the _core ext built later per interpreter)
-          #   - Node 18 via NodeSource (the container's node is too old for Vite)
           # {package} is the cibuildwheel package dir (backend/), where
           # build_native.sh lives and expects to be run from.
           CIBW_BEFORE_ALL_LINUX: >
+            dnf install -y epel-release &&
             dnf install -y cmake ninja-build gcc gcc-c++ make curl ccache xz &&
-            curl -fsSL https://sh.rustup.rs | sh -s -- -y &&
-            curl -fsSL https://rpm.nodesource.com/setup_18.x | bash - &&
+            dnf module reset -y nodejs &&
+            dnf module enable -y nodejs:18 &&
             dnf install -y nodejs &&
+            curl -fsSL https://sh.rustup.rs | sh -s -- -y &&
             cd {package} && JOBS=$(nproc) ./build_native.sh
           # cargo (installed by rustup in BEFORE_ALL) must be on PATH for the
           # per-interpreter Rust ext build.
