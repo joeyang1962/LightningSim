@@ -72,9 +72,14 @@ jobs:
           # (AlmaLinux 8, glibc 2.28), so the LLVM fork / SystemC / templates run
           # on RHEL 8. The container is minimal (AlmaLinux 8), so install the
           # toolchain that build_native.sh needs but the image lacks:
-          #   - epel-release FIRST: ninja-build and ccache live in EPEL on EL8,
-          #     not base/AppStream, so dnf cannot resolve them without it.
-          #   - dnf: cmake, ninja, gcc/g++, make, curl, ccache, xz
+          #   - epel-release FIRST: ccache lives in EPEL on EL8, not
+          #     base/AppStream, so dnf cannot resolve it without it.
+          #   - dnf: cmake, gcc/g++, make, curl, ccache, xz
+          #   - Ninja via pip (>=1.11), NOT the EL8 ninja-build rpm (1.8.2): the
+          #     LLVM 15 fork emits a build.ninja with multiple-output rules that
+          #     need Ninja >= 1.10 ("multiple outputs aren't supported by
+          #     depslog" otherwise). The pip ninja wheel lands in /usr/local/bin,
+          #     which precedes any rpm ninja on PATH.
           #   - Node 18 from the AppStream nodejs:18 module (the image's default
           #     node is too old for Vite). We use the module stream rather than
           #     the NodeSource setup script, which is unreliable on EL8.
@@ -87,7 +92,9 @@ jobs:
           # repo root that holds the LLVM fork and other native sources.
           CIBW_BEFORE_ALL_LINUX: >
             dnf install -y epel-release &&
-            dnf install -y cmake ninja-build gcc gcc-c++ make curl ccache xz &&
+            dnf install -y cmake gcc gcc-c++ make curl ccache xz &&
+            { python3 -m ensurepip --upgrade || true; } &&
+            python3 -m pip install --prefix=/usr/local "ninja>=1.11" &&
             dnf module reset -y nodejs &&
             dnf module enable -y nodejs:18 &&
             dnf install -y nodejs &&
