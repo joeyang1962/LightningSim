@@ -6,15 +6,20 @@ name: Build pip wheel
 # Scope: Linux x86-64 only, CPython 3.10/3.11/3.12. No macOS/Windows wheels:
 # LightningSim requires AMD/Xilinx Vitis HLS and a Linux-only custom LLVM pass.
 #
-# Strategy (two stages):
-#   1. On the host runner, build the native artifacts ONCE with build_native.sh
-#      (LLVM fork, SystemC, runtime templates, web UI). These are architecture-
-#      specific data files bundled into the package via MANIFEST.in /
-#      package-data; they do not depend on the Python version.
-#   2. Run cibuildwheel, which builds one wheel per CPython version. The only
-#      per-interpreter compile is the setuptools-rust extension
-#      (lightningsim._core); cibuildwheel just repackages the prebuilt native
-#      artifacts that already sit in backend/lightningsim/share/.
+# Strategy:
+#   The native artifacts (LLVM fork, SystemC, runtime templates, web UI) are
+#   built ONCE INSIDE the manylinux_2_28 container via cibuildwheel's
+#   CIBW_BEFORE_ALL_LINUX, NOT on the Ubuntu host. This matters: the container
+#   is AlmaLinux 8 (glibc 2.28), so everything compiled there runs on RHEL 8 and
+#   other old-glibc distros. Building on the ubuntu-22.04 host (glibc 2.35)
+#   produced artifacts that failed to load on RHEL 8.
+#
+#   BEFORE_ALL runs once per platform, before any per-interpreter build. The
+#   native artifacts are Python-version-independent data files that land in
+#   backend/lightningsim/share/ (see build_native.sh) and get bundled into every
+#   wheel via package-data. cibuildwheel then builds one wheel per CPython
+#   version; the only per-interpreter compile is the setuptools-rust extension
+#   (lightningsim._core), after which it just repackages the prebuilt artifacts.
 #
 # Triggers:
 #   - push to main / pip-install: build + upload wheels as a CI artifact.
@@ -48,42 +53,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # ---- Stage 1: native artifacts, built once on the host ----
-      - name: Install native build toolchain
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake ninja-build build-essential curl make ccache
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Set up Node.js 18
-        uses: actions/setup-node@v4
-        with:
-          node-version: "18"
-
-      - name: Cache ccache
-        uses: actions/cache@v4
-        with:
-          path: ~/.ccache
-          key: pip-wheel-ccache-${{ github.run_id }}
-          restore-keys: |
-            pip-wheel-ccache-
-
-      - name: Enable ccache compiler shims
-        run: |
-          echo "/usr/lib/ccache" >> "$GITHUB_PATH"
-          echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
-          echo "CCACHE_MAXSIZE=5G" >> "$GITHUB_ENV"
-
-      - name: Build native artifacts (once)
-        working-directory: backend
-        run: JOBS="$(nproc)" ./build_native.sh
-
-      - name: Show ccache stats
-        run: ccache -s || true
-
-      # ---- Stage 2: per-interpreter wheels via cibuildwheel ----
       - name: Set up Python (host, to run cibuildwheel)
         uses: actions/setup-python@v5
         with:
@@ -99,13 +68,28 @@ jobs:
           CIBW_BUILD: "cp310-manylinux_x86_64 cp311-manylinux_x86_64 cp312-manylinux_x86_64"
           CIBW_ARCHS_LINUX: x86_64
           CIBW_MANYLINUX_X86_64_IMAGE: manylinux_2_28
-          # Rust is needed inside the container to build lightningsim._core.
-          CIBW_BEFORE_ALL_LINUX: "curl -fsSL https://sh.rustup.rs | sh -s -- -y"
+          # Build the native artifacts ONCE, INSIDE the manylinux_2_28 container
+          # (AlmaLinux 8, glibc 2.28), so the LLVM fork / SystemC / templates run
+          # on RHEL 8. The container is minimal, so install the toolchain that
+          # build_native.sh needs but the image lacks:
+          #   - dnf: cmake, ninja, gcc/g++, make, curl, ccache, xz
+          #   - Rust via rustup (for the _core ext built later per interpreter)
+          #   - Node 18 via NodeSource (the container's node is too old for Vite)
+          # {package} is the cibuildwheel package dir (backend/), where
+          # build_native.sh lives and expects to be run from.
+          CIBW_BEFORE_ALL_LINUX: >
+            dnf install -y cmake ninja-build gcc gcc-c++ make curl ccache xz &&
+            curl -fsSL https://sh.rustup.rs | sh -s -- -y &&
+            curl -fsSL https://rpm.nodesource.com/setup_18.x | bash - &&
+            dnf install -y nodejs &&
+            cd {package} && JOBS=$(nproc) ./build_native.sh
+          # cargo (installed by rustup in BEFORE_ALL) must be on PATH for the
+          # per-interpreter Rust ext build.
           CIBW_ENVIRONMENT_LINUX: 'PATH="$HOME/.cargo/bin:$PATH"'
           # The prebuilt native artifacts live in lightningsim/share and are
-          # already in the source tree; nothing extra to build per interpreter
-          # except the Rust ext. auditwheel must NOT vendor our LLVM .so files
-          # (they are dlopened by path), so disable the repair step.
+          # produced by BEFORE_ALL; nothing extra to build per interpreter except
+          # the Rust ext. auditwheel must NOT vendor our LLVM .so files (they are
+          # dlopened by path), so disable the repair step.
           CIBW_REPAIR_WHEEL_COMMAND: ""
           CIBW_TEST_COMMAND: "lightningsim --help"
 
